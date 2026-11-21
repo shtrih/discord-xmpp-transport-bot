@@ -2,4 +2,6 @@
 node_modules
 development.cjson
 production.cjson
+development.json5
+production.json5
 .env

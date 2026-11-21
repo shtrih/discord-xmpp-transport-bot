@@ -1,11 +1,11 @@
 {
     "prefix": "!",
     "discord": {
-        /**
-         * CLIENT SECRET from Application page (https://discordapp.com/developers/applications/)
-         */
+        // CLIENT SECRET from Application page (https://discordapp.com/developers/applications/)
         "token": "",
 
+        // Application ID, required for `npm run deploy-commands`
+        "applicationId": "",
         /**
          * ID of the user who will be the Administrator.
          * The bot sends jabber errors via DM, jabber captcha message, DM from jabber conferences.

@@ -1,4 +1,4 @@
-FROM node:14
+FROM node:19
 
 ARG NODE_ENV=development
 ENV NODE_ENV=${NODE_ENV}

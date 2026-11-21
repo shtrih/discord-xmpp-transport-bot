@@ -4,9 +4,11 @@
   "description": "Simple bridge bot between Discord channel and Jabber conference (XMPP MUC)",
   "main": "app.js",
   "scripts": {
-    "start": "export DEBUG=*,-debug:*,-xmpp:*; node app.js",
+    "start": "export NODE_ENV=production;DEBUG=*,-debug:*,-xmpp:*; node app.js",
     "start-win": "set DEBUG=info,error:*,debug:*&& node ./app.js",
-    "start-debug": "export DEBUG=*; node app.js",
+    "start-debug": "export NODE_ENV=development;DEBUG=*; node app.js",
+    "deploy-commands": "node discord/deploy-commands.js",
+    "lint": "eslint .",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "repository": {
@@ -16,12 +18,15 @@
   "author": "shtrih",
   "license": "MIT",
   "dependencies": {
-    "cjson": "^0.5",
     "debug": "^4.1",
-    "discord.js": "^12.5.1",
+    "discord.js": "^14.7.1",
+    "json5": "^2.2.3",
     "node-xmpp-client": "^3.2.0"
   },
+  "devDependencies": {
+    "eslint": "^8.33"
+  },
   "engines": {
-    "node": ">=12.0.0"
+    "node": ">=16.9"
   }
 }

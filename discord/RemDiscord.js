@@ -1,6 +1,5 @@
 'use strict';
 
-const DiscordJs = require('discord.js');
 const Debug = require('debug'),
     LogDebug = Debug('debug:discord'),
     /**
@@ -11,22 +10,66 @@ const Debug = require('debug'),
     LogError = ((debug) => {
         return function() {
             const args = Array.prototype.slice.call(arguments);
-            if (arguments[0] instanceof Error)
+            if (arguments[0] instanceof Error) {
                 args.unshift('');
+            }
 
             debug.apply(this, args);
         };
     })(Debug('error:discord'))
 ;
+const { Client, Collection, Events, GatewayIntentBits, Partials, PermissionFlagsBits } = require('discord.js');
+const path = require('node:path');
+const fs = require('node:fs');
 
 class Rem {
 
     constructor(token) {
         this._token = token;
-        this._client = new DiscordJs.Client();
+        this._client = new Client({
+            intents: [
+                GatewayIntentBits.Guilds, GatewayIntentBits.DirectMessages, GatewayIntentBits.GuildMessages,
+                GatewayIntentBits.MessageContent,
+            ],
+            partials: [
+                Partials.Channel,
+            ],
+        });
+        this.loadCommands();
 
         this.logError = LogError;
         this.logDebug = LogDebug;
+    }
+
+    loadCommands() {
+        this._client.commands = new Collection();
+        const commandsPath = path.join(__dirname, 'commands');
+        const commandFiles = fs.readdirSync(commandsPath).filter(file => file.endsWith('.js'));
+
+        for (const file of commandFiles) {
+            const filePath = path.join(commandsPath, file);
+            const command = require(filePath);
+            this._client.commands.set(command.data.name, command);
+        }
+
+        this._client.on(Events.InteractionCreate, async interaction => {
+            if (!interaction.isChatInputCommand()) {
+                return;
+            }
+
+            const command = this._client.commands.get(interaction.commandName);
+            if (!command) {
+                return;
+            }
+
+            try {
+                await command.execute(interaction);
+            }
+            catch (error) {
+                LogError(error);
+                await interaction.reply({ content: 'There was an error while executing this command!', ephemeral: true });
+            }
+        });
     }
 
     connect() {
@@ -45,11 +88,11 @@ class Rem {
     send(toChannelID, message) {
         return new Promise((resolve) => {
             const channel = this._client.channels.cache.get(toChannelID);
-            if (channel && (channel.type === 'text' || channel.type === 'dm')) {
+            if (channel && (channel.isTextBased() || channel.isDMBased())) {
                 resolve(channel.send(message));
             }
 
-            throw {'error': 'send(): Can\'t send message', channel, toChannelID, message};
+            throw { 'error': 'send(): Can\'t send message', channel, toChannelID, message };
         });
     }
 
@@ -61,7 +104,7 @@ class Rem {
             });
         }
 
-        throw {'error': 'sendDM(): Can\'t send DM', userId, string};
+        throw { 'error': 'sendDM(): Can\'t send DM', userId, string };
     }
 
     /**
@@ -76,7 +119,7 @@ class Rem {
         return new Promise((resolve) => {
             const channel = this._client.channels.cache.get(toChannelID);
 
-            if (channel && channel.type === 'text') {
+            if (channel && channel.isTextBased()) {
                 /**
                  * @type {Promise<Collection<Snowflake, Webhook>>}
                  */
@@ -88,17 +131,17 @@ class Rem {
                             /**
                              * @type {Webhook}
                              */
-                            return hook.send(message, {username: fromNickname});
+                            return hook.send(message, { username: fromNickname });
                         }
                         else {
                             return channel.createWebhook('Rem the XMPPBridge', {
-                                avatar: 'https://cdn.discordapp.com/app-icons/197985373765238784/ce046b0d283795097a948a2e3e29f436.png'
+                                avatar: 'https://cdn.discordapp.com/app-icons/197985373765238784/ce046b0d283795097a948a2e3e29f436.png',
                             })
                                 .then(() => {
                                     return this.sendAs(fromNickname, toChannelID, message);
                                 })
                                 .catch((error) => {
-                                    throw {'error': 'HookNotFoundException', 'reason': error};
+                                    throw { 'error': 'HookNotFoundException', 'reason': error };
                                 });
                         }
                     })
@@ -106,7 +149,7 @@ class Rem {
                 resolve(hooksPromise);
             }
 
-            throw {'error': 'sendAs(): Can\'t send message', fromNickname, toChannelID, message};
+            throw { 'error': 'sendAs(): Can\'t send message', fromNickname, toChannelID, message };
         });
     }
 
@@ -142,7 +185,7 @@ class Rem {
                     if (NID || UID) {
                         const guildMember = await guild.members.fetch(NID || UID);
                         if (guildMember) {
-                            return "@" + (guildMember.nickname || guildMember.user.tag);
+                            return '@' + (guildMember.nickname || guildMember.user.tag);
                         }
                     }
                 }
@@ -151,9 +194,8 @@ class Rem {
             return match;
         };
 
-        let match,
-            replacement,
-            re = /<@&(\d+)>|<@!(\d+)>|<@(\d+)>|<#(\d+)>/,
+        let match, replacement;
+        const re = /<@&(\d+)>|<@!(\d+)>|<@(\d+)>|<#(\d+)>/,
             regex = new RegExp(re, 'g')
         ;
         do {
@@ -176,11 +218,11 @@ class Rem {
         let result = '';
 
         message.attachments.forEach((attachment) => {
-            result += '\n'+ attachment.url
-                +' ('+ (attachment.size / 1024).toFixed(1) +'Kb';
+            result += '\n' + attachment.url
+                + ' (' + (attachment.size / 1024).toFixed(1) + 'Kb';
 
             if (attachment.width) {
-                result += ', ' + attachment.width +'×'+ attachment.height;
+                result += ', ' + attachment.width + '×' + attachment.height;
             }
 
             result += ')';
@@ -199,14 +241,14 @@ class Rem {
 
     canEditChannel(channelId) {
         const ch = this._client.channels.cache.get(channelId);
-        /**@type {TextChannel|undefined}*/
+        /** @type {GuildChannel|undefined}*/
         if (ch) {
             const permissions = ch.permissionsFor(this._client.user);
-            /**@type {Permissions|undefined}*/
-            return permissions && permissions.has(DiscordJs.Permissions.FLAGS.MANAGE_CHANNELS)
+            /** @type {Permissions|undefined}*/
+            return permissions && permissions.has(PermissionFlagsBits.ManageWebhooks);
         }
 
-        return false
+        return false;
     }
 }
 

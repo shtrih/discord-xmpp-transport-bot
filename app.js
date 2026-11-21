@@ -1,24 +1,25 @@
-"use strict";
+'use strict';
 
 if (!process.env.DEBUG) {
     process.env.DEBUG = '*,-debug:*,-xmpp:*';
 }
 
-const Discord = require('./lib/RemDiscord.js'),
+const path = require('path');
+const Discord = require('./discord/RemDiscord.js'),
     Xmpp = require('./lib/RamXmpp.js'),
     debug = require('debug'),
     LogInfo = debug('info'),
     LogDebug = debug('debug:app'),
     LogError = debug('error:app'),
-    LogDebugJabber = debug('debug:jabber'),
     LogErrorJabber = debug('error:jabber'),
     { SYNC, load: loadConfig } = require('./lib/Configuration'),
-    config = loadConfig(`./config/${process.env.NODE_ENV || 'development'}.cjson`),
+    config = loadConfig(path.join(process.cwd(), '/config/', `${process.env.NODE_ENV || 'development'}.json5`)),
     {
         roomByJid: roomConfigByJid,
-        roomByChannel: roomConfigByChannel
+        roomByChannel: roomConfigByChannel,
     } = config
 ;
+const { Events } = require('discord.js');
 
 new App().run();
 
@@ -29,30 +30,31 @@ function App() {
         IgnoredNicks = new Map(),
         reconnectTimeoutSec = 10,
         ramXmpp = new Xmpp(config.jabber.userJid, config.jabber.userPass),
-        jabber = ramXmpp.getClient()
+        jabber = ramXmpp.getClient(),
+        jabberConnectedUsers = new Map(),
+        extractArgs = function(text, limit = 1) {
+            return text.split(/\s+/, limit).filter((v) => v);
+        }
     ;
     let
         conferenceSendPresenceInterval,
-        jabberConnectedUsers = new Map(),
         lastErrorStanza = null,
         lastErrorCountMessage = null,
         errorStanzasCount = null,
-        isConnecting = false,
-        extractArgs = function (text, limit=1) {
-            return text.split(/\s+/, limit).filter((v) => v)
-        }
+        isConnecting = false
     ;
 
     this.run = () => {
         let jabberInitiated = false;
 
-        discord.on('ready', () => {
-            LogInfo('Connected to discord as ' + discord.user.username + " - (" + discord.user.id + ")");
+        discord.on(Events.ClientReady, c => {
+            LogInfo('Connected to discord as ' + discord.user.username + ' - (' + discord.user.id + ')');
 
             if (config.discord.activityMessage) {
-                discord.user.setActivity(config.discord.activityMessage)
-                    .then(presence => LogDebug('Activity set', config.discord.activityMessage))
-                    .catch(remDiscord.logError);
+                c.user.setPresence({
+                    activities: [{ name: config.discord.activityMessage }],
+                    status: 'online',
+                });
             }
             if (!jabberInitiated) {
                 jabberInitiated = true;
@@ -61,18 +63,19 @@ function App() {
             }
         });
 
-        discord.on('disconnect', (closeEvent) => {
-            remDiscord.logError(closeEvent);
-            LogInfo(`Trying to reconnect to Discord after ${reconnectTimeoutSec} sec`);
-
-            setTimeout(remDiscord.connect, reconnectTimeoutSec * 1000)
-        });
+        // discord.on('disconnect', (closeEvent) => {
+        //     remDiscord.logError(closeEvent);
+        //     LogInfo(`Trying to reconnect to Discord after ${reconnectTimeoutSec} sec`);
+        //
+        //     setTimeout(remDiscord.connect, reconnectTimeoutSec * 1000)
+        // });
 
         // debug all Discord events
-        discord.on('debug', remDiscord.logDebug);
+        discord.on(Events.Debug, remDiscord.logDebug);
 
-        discord.on('message', (message) => {
-            if (message.webhookID // preventing duplicates, since we use webhook to send messages from jabber
+        discord.on(Events.MessageCreate, (message) => {
+            // preventing duplicates, since we use webhook to send messages from jabber
+            if (message.webhookID
                 || message.author.id === discord.user.id
                 // || !message.author.bot
             ) {
@@ -84,16 +87,16 @@ function App() {
             ;
             const isCommand = text.startsWith(config.prefix);
             if (isCommand) {
-                commandName = message.content.slice(config.prefix.length).split(/\s+/,1).pop().toLowerCase();
+                commandName = message.content.slice(config.prefix.length).split(/\s+/, 1).pop().toLowerCase();
                 text = message.content.slice(config.prefix.length + commandName.length + 1);
             }
 
             if ('ping' === commandName) {
-                message.channel.send('pong');
+                message.reply('pong');
             }
             else if ('users' === commandName) {
                 let reply = 'Did not receive information about the presence';
-                let ignored = [...IgnoredNicks.keys()].join(', ');
+                const ignored = [...IgnoredNicks.keys()].join(', ');
 
                 if (roomConfigByChannel.has(message.channel.id)) {
                     const jid = roomConfigByChannel.get(message.channel.id).roomJid;
@@ -109,13 +112,13 @@ function App() {
                     reply += '\n**Ignored:** ' + this.escapeMarkdown(ignored);
                 }
 
-                remDiscord.send(message.channel.id, reply);
+                remDiscord.send(message.channel.id, reply).catch(LogError);
             }
             else if ('rooms' === commandName) {
                 let reply = 'Room list:';
 
                 for (const channelId of roomConfigByChannel.keys()) {
-                    let channel = discord.channels.cache.get(channelId),
+                    const channel = discord.channels.cache.get(channelId),
                         sync = roomConfigByChannel.get(channelId).sync
                     ;
                     reply += `\n\`"${channel.guild.name}" #${channel.name} (${channelId}) ←→ ${roomConfigByChannel.get(channelId).roomJid} (sync: ${sync ? sync : SYNC.BOTH})\``;
@@ -172,15 +175,15 @@ function App() {
                 }
 
                 if (ignore) {
-                    IgnoredNicks.set(nickname, true)
+                    IgnoredNicks.set(nickname, true);
                 }
                 else {
-                    IgnoredNicks.delete(nickname)
+                    IgnoredNicks.delete(nickname);
                 }
 
                 remDiscord.send(
                     message.channel.id,
-                    this.escapeStringTemplate`*${nickname}*${prefix} ignored.`
+                    this.escapeStringTemplate`*${nickname}*${prefix} ignored.`,
                 );
             }
             else if (roomConfigByChannel.has(message.channel.id)) {
@@ -201,15 +204,15 @@ function App() {
                         ramXmpp.send(jid,
                             userNick
                             + msg
-                            + attachments
+                            + attachments,
                         );
                     });
                 }).catch(LogError);
             }
         });
 
-        discord.on('error', (error) => {
-            remDiscord.logError({clientStatus: discord.status, message: error.message})
+        discord.on(Events.Error, (error) => {
+            remDiscord.logError({ clientStatus: discord.status, message: error.message });
         });
 
         remDiscord.connect()
@@ -221,7 +224,7 @@ function App() {
     };
 
     this.registerXMPPListeners = () => {
-        jabber.on('online', function () {
+        jabber.on('online', function() {
             LogInfo('Connected to jabber as ' + config.jabber.userJid);
 
             for (const roomJid of roomConfigByJid.keys()) {
@@ -230,7 +233,7 @@ function App() {
             }
 
             // TODO: handle disconnect events by status codes (http://xmpp.org/extensions/xep-0045.html#registrar-statuscodes)
-            conferenceSendPresenceInterval = setInterval(function () {
+            conferenceSendPresenceInterval = setInterval(function() {
                 for (const roomJid of roomConfigByJid.keys()) {
                     LogInfo('Reconnecting to conf %s as %s', roomJid, roomConfigByJid.get(roomJid).nick);
                     ramXmpp.join(roomJid, roomConfigByJid.get(roomJid).nick);
@@ -238,7 +241,7 @@ function App() {
             }, (config.jabber.reconnectIntervalSec || 600) * 1000);
         });
 
-        jabber.on('offline', function () {
+        jabber.on('offline', function() {
             clearInterval(conferenceSendPresenceInterval);
 
             if (isConnecting) {
@@ -251,10 +254,10 @@ function App() {
             setTimeout(function() {
                 jabber.connect();
                 isConnecting = false;
-            }, reconnectTimeoutSec * 1000)
+            }, reconnectTimeoutSec * 1000);
         });
 
-        jabber.on('error', function (e) {
+        jabber.on('error', function(e) {
             const terminate = e === 'XMPP authentication failure';
 
             LogErrorJabber(e);
@@ -262,7 +265,7 @@ function App() {
             if (config.discord.adminId) {
                 remDiscord.sendDM(
                     config.discord.adminId,
-                    '**[Jabber error]** `' + e + '`'
+                    '**[Jabber error]** `' + e + '`',
                 )
                     .then(() => {
                         if (terminate) {
@@ -312,14 +315,14 @@ function App() {
 
             remDiscord.send(
                 channelId,
-                '**[stanza:error]** ```' + stanza + '```'
+                '**[stanza:error]** ```' + stanza + '```',
             ).then(() => {
                     lastErrorStanza = stanza;
 
                     remDiscord
                         .send(
                             channelId,
-                            error_count_text + errorStanzasCount
+                            error_count_text + errorStanzasCount,
                         )
                         .then(
                             /**
@@ -327,10 +330,10 @@ function App() {
                              * @see https://discord.js.org/#/docs/main/stable/class/Message */
                             message => {
                                 lastErrorCountMessage = message;
-                            }
+                            },
                         )
                     ;
-                }
+                },
             ).catch(LogError);
         });
 
@@ -348,8 +351,8 @@ function App() {
 
                 remDiscord.send(
                     this.getChannelByJid(from_jid),
-                    `*\`${from_nick}\` joins the room.*`
-                ).catch(LogError)
+                    `*\`${from_nick}\` joins the room.*`,
+                ).catch(LogError);
             }
         });
 
@@ -365,8 +368,8 @@ function App() {
             if (!Status || '303' !== Status.getAttr('code')) {
                 remDiscord.send(
                     this.getChannelByJid(from_jid),
-                    `*\`${from_nick}\` leaves the room.*`
-                ).catch(LogError)
+                    `*\`${from_nick}\` leaves the room.*`,
+                ).catch(LogError);
             }
         });
 
@@ -380,8 +383,8 @@ function App() {
             ;
             remDiscord.send(
                 this.getChannelByJid(from_jid),
-                this.escapeStringTemplate`*${from_nick} kicked (${byNick}: ${reason}).*`
-            ).catch(LogError)
+                this.escapeStringTemplate`*${from_nick} kicked (${byNick}: ${reason}).*`,
+            ).catch(LogError);
         });
 
         ramXmpp.on('presence:disconnect:ban', (stanza, from_jid, from_nick, Actor, Reason) => {
@@ -394,8 +397,8 @@ function App() {
             ;
             remDiscord.send(
                 this.getChannelByJid(from_jid),
-                this.escapeStringTemplate`*${from_nick} banned (${byNick}: ${reason}).*`
-            ).catch(LogError)
+                this.escapeStringTemplate`*${from_nick} banned (${byNick}: ${reason}).*`,
+            ).catch(LogError);
         });
 
         ramXmpp.on('presence:rename', (stanza, from_jid, from_nick, new_nick) => {
@@ -406,7 +409,7 @@ function App() {
             if (IgnoredNicks.has(from_nick)) {
                 IgnoredNicks.delete(from_nick);
                 IgnoredNicks.set(new_nick, true);
-                reply += `\n*\`${new_nick}\` ignored.*`
+                reply += `\n*\`${new_nick}\` ignored.*`;
             }
 
             if (!this.needShowPresence(from_jid)) {
@@ -415,11 +418,11 @@ function App() {
 
             remDiscord.send(
                 this.getChannelByJid(from_jid),
-                reply
-            ).catch(LogError)
+                reply,
+            ).catch(LogError);
         });
 
-        ramXmpp.on('message:groupchat:subject', (stanza, from_jid, from_nick, Subject, has_delay) => {
+        ramXmpp.on('message:groupchat:subject', (stanza, from_jid, from_nick, Subject) => {
             const channelId = this.getChannelByJid(from_jid);
 
             if (!remDiscord.canEditChannel(channelId)) {
@@ -439,7 +442,7 @@ function App() {
             }
 
             if (roomConfigByJid.get(from_jid).sync === SYNC.TO_JABBER) {
-                LogDebug('Sync: '+ SYNC.TO_JABBER +'. Skip message');
+                LogDebug('Sync: ' + SYNC.TO_JABBER + '. Skip message');
                 return;
             }
 
@@ -461,7 +464,7 @@ function App() {
             remDiscord.sendAs(
                 from_nick,
                 toChannel,
-                this.escapeMarkdown(Body.getText())
+                this.escapeMarkdown(Body.getText()),
             ).catch((error) => {
                 LogError(error);
 
@@ -477,7 +480,7 @@ function App() {
             if (config.discord.adminId) {
                 remDiscord.sendDM(
                     config.discord.adminId,
-                    this.escapeStringTemplate`**${stanza.from}:** ${Body.getText()}`
+                    this.escapeStringTemplate`**${stanza.from}:** ${Body.getText()}`,
                 ).catch(LogError);
             }
         });
@@ -490,7 +493,7 @@ function App() {
             if (config.discord.adminId) {
                 remDiscord.sendDM(
                     config.discord.adminId,
-                    this.escapeStringTemplate`**${stanza.from}:** ${Body.getText()}`
+                    this.escapeStringTemplate`**${stanza.from}:** ${Body.getText()}`,
                 ).catch(LogError);
             }
         });
@@ -501,12 +504,12 @@ function App() {
     };
 
     this.needShowPresence = (conferenceJID) => {
-        return roomConfigByJid.get(conferenceJID).showPresence
+        return roomConfigByJid.get(conferenceJID).showPresence;
     };
 
-    this.getNicknameWMask = function (roomJid, fromNick) {
+    this.getNicknameWMask = function(roomJid, fromNick) {
         const mask = roomConfigByJid.get(roomJid).fromNickMask;
-        if (typeof mask === "string") {
+        if (typeof mask === 'string') {
             return mask.replace('%nickname%', fromNick);
         }
         else {
@@ -520,17 +523,17 @@ function App() {
             return text;
         }
 
-        return text.replace(/([*`~_\\])/g, '\\$1')
+        return text.replace(/([*`~_\\])/g, '\\$1');
     };
 
     this.escapeStringTemplate = (strings, ...keys) => {
-        let result = [strings[0]];
+        const result = [strings[0]];
 
         for (let i = 0; i < keys.length; ++i) {
-            result.push(this.escapeMarkdown(keys[i]), strings[i + 1])
+            result.push(this.escapeMarkdown(keys[i]), strings[i + 1]);
         }
 
         return result.join('');
-    }
+    };
 }
 
