@@ -8,7 +8,7 @@ Bridge bot (Node.js, CommonJS, no build step) relaying messages between Discord 
 - `npm start` — production run (`NODE_ENV=production`, Unix shell)
 - `npm run start-win` — Windows variant (`set DEBUG=...`); `npm run start-debug` — development
 - `npm run deploy-commands` — registers slash commands via Discord REST API (needs `applicationId` in config; slash commands do not appear until this is run)
-- Docker: `docker-compose up --build` (prod) / with `-f docker-compose.dev.yml` (dev)
+- Docker: `docker compose up --build` (prod) / with `-f docker-compose.dev.yml` (dev)
 
 ## Layout
 

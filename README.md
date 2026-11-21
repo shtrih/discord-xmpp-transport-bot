@@ -73,14 +73,14 @@ Or use Dockerfile:
 
    `sudo docker run -it --rm --name dscrd-xmpp-brdg -e NODE_ENV=production -e DEBUG=info,error:*,debug:* discord-xmpp-transport-image`
 
-Run using docker-compose:
+Run using Docker Compose:
 
 * Development mode:
 
-  `sudo docker-compose -f docker-compose.yml -f docker-compose.dev.yml up --build`
+  `sudo docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build`
 * Production mode:
 
-  `sudo docker-compose up --build -d`
+  `sudo docker compose up --build -d`
 
 # Bot commands
 
